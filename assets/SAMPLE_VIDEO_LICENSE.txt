@@ -1,6 +1,6 @@
-sample_video.mp4 is frames 296-584 of harder_challenge_video.mp4 from
+sample.mp4 is frames 408-707 of project_video.mp4 from
 https://github.com/udacity/CarND-Advanced-Lane-Lines, re-encoded as H.264.
-result_highway.jpg shows a frame of project_video.mp4 from the same repository.
+output.mp4 and the images in stages/ and frames/ are made from sample.mp4.
 
 MIT License
 
