@@ -32,7 +32,33 @@ An image of each stage is in [`assets/stages`](assets/stages), and [`DEMO_GUIDE.
 | --- | --- | --- | --- |
 | 300 | 100% | 100% | Straight, then right curve |
 
-These rates count the frames where a line was found, not how accurately it was placed. Placement was checked by eye on frames from the whole clip. Measured against the detected paint, 95% of points were within about 4 pixels in a 1280 pixel wide frame.
+These rates count the frames where a line was found, not how accurately it was placed. Placement was checked by eye on frames from the whole clip. Measured evenly down the picture, 95% of points were within about 7 pixels of the detected paint in a 1280 pixel wide frame.
+
+## Comparison with Canny + Hough
+
+`canny_detector.py` is a second, simpler method, run on the same sample video.
+
+- **Canny + Hough (blue):** turn the frame grey, blur it, find edges with Canny, keep the road area, find straight segments with the Hough transform, and average them into one straight line per side.
+- **Polynomial fitting (red):** the method described above. It uses colour, a bird's-eye view and a curve for each line.
+
+| | Canny + Hough | Polynomial fitting |
+| --- | --- | --- |
+| Entering the curve, 8.6 s | ![Blue line left of the yellow paint](assets/frames/compare_canny_8.6s.jpg) | ![Red line on the yellow paint](assets/frames/compare_polynomial_8.6s.jpg) |
+| In the curve, 10.4 s | ![Straight blue lines close to the paint](assets/frames/compare_canny_10.4s.jpg) | ![Red lines bending with the paint](assets/frames/compare_polynomial_10.4s.jpg) |
+
+Each cell gives the left line, then the right line. The error is the distance to the paint that 95% of points stay within, in pixels.
+
+| Part of the sample | Canny + Hough: found | Canny + Hough: error | Polynomial: found | Polynomial: error |
+| --- | --- | --- | --- | --- |
+| Straight, dark asphalt (0 to 5.6 s) | 100%, 100% | 5, 7 | 100%, 100% | 6, 4 |
+| Straight, pale bridge (5.6 to 8 s) | 48%, 100% | 31, 23 | 100%, 100% | 9, 9 |
+| Entering the curve (8 to 9.4 s) | 97%, 100% | 37, 13 | 100%, 100% | 9, 6 |
+| In the curve (9.4 to 12 s) | 100%, 100% | 8, 5 | 100%, 100% | 4, 2 |
+
+- **Straight road:** on dark asphalt both methods work equally well. On the pale bridge, Canny often loses the yellow line. In grey, that paint is only about 25 levels brighter than the concrete, compared with about 124 on asphalt.
+- **Entering the curve:** the blue line is clearly beside the yellow paint. At the end of the bridge it followed marks on the concrete, and the smoothing makes it return slowly.
+- **In the curve:** the blue line is close again, but it stays straight, so it misses the bend at the far end by about 4 pixels on the left. The red line bends with the paint. This curve is gentle, so the difference is small.
+- **Fairness:** the Canny settings were chosen by comparing more than a thousand combinations on this video. The paint positions used for the error come from the colour mask of the polynomial method, which may favour that method slightly.
 
 ## Run it
 
@@ -51,12 +77,13 @@ streamlit run app.py
 
 | File | Purpose |
 | --- | --- |
-| `LaneTrack.ipynb` | Colab notebook with the detection code and the output video |
-| `lane_detector.py` | The same detection code as a module |
+| `LaneTrack.ipynb` | Colab notebook with the code and output video of both methods |
+| `lane_detector.py` | Polynomial fitting method, also used by the web app |
+| `canny_detector.py` | Canny + Hough method, for comparison only |
 | `app.py` | Streamlit web app |
 | `requirements.txt`, `packages.txt`, `.streamlit/` | App setup for Streamlit Community Cloud |
 | `DEMO_GUIDE.md` | Presentation script and likely questions |
-| `assets/` | Sample video, output video, stage images and output frames |
+| `assets/` | Sample video, both output videos, stage images and output frames |
 
 ## Limitations
 

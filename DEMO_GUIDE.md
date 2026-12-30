@@ -29,6 +29,25 @@
 | 5. Curve fit | Collect the pixels of each line and fit the curve x = ay² + by + c. | [5_curve_fit.jpg](assets/stages/5_curve_fit.jpg) |
 | 6. Final overlay | Warp the curves back to the camera view and draw them on the paint. | [6_final_overlay.jpg](assets/stages/6_final_overlay.jpg) |
 
+## Comparing the two methods
+
+The notebook also contains a simpler method, Canny + Hough, which draws blue lines. The last cell plays both results side by side.
+
+| | Canny + Hough (blue) | Polynomial fitting (red) |
+| --- | --- | --- |
+| How it works | Finds edges in a grey picture, finds straight segments, and averages them into one straight line per side. | Finds paint by colour, looks at the road from above, and fits a curve to each line. |
+| Straight, dark asphalt (0 to 5.6 s) | Very good. Both lines are on the paint. | Very good. Both lines are on the paint. |
+| Straight, pale bridge (5.6 to 8 s) | Finds the yellow line in only 48% of frames. In between, the old line is held. | Finds both lines in every frame. The bump moves them to the edge of the paint for a moment. |
+| Entering the curve (8 to 9.4 s) | The left line is beside the paint. It followed marks on the bridge and returns slowly. | Both lines are on the paint. |
+| In the curve (9.4 to 12 s) | Close to the paint, but straight, so it misses the bend at the far end. | The lines bend with the paint. |
+
+**What to say:** "On dark, straight road the simple method is just as good. It has trouble on the pale bridge, and it cannot bend in the curve." Pause the side-by-side video at about 8.6 seconds and point to the yellow line. Then pause at about 10.4 seconds and point to the far end of the lines.
+
+| Canny + Hough step | Image |
+| --- | --- |
+| Canny edges | [canny_edges.jpg](assets/stages/canny_edges.jpg) |
+| Hough segments and the averaged lines | [hough_lines.jpg](assets/stages/hough_lines.jpg) |
+
 ## 10 likely questions
 
 1. **Why did you not use deep learning?** The task allowed no training. Classical methods need no dataset or GPU, and every step can be explained and checked.
@@ -42,9 +61,15 @@
 9. **What happens when a line is not visible?** The last good curve is held for 10 frames and then hidden. Pairs that cross or are too close or too far apart are rejected.
 10. **How accurate is it?** Both lines were found in all 300 frames of the sample. That only counts detections, so I also checked the frames by eye. The weakest moment is the bump onto the bridge at 6 seconds, where the lines sit on the edge of the paint for a few frames.
 
+## 3 questions about Canny and Hough
+
+1. **What does Canny do, and why are there two thresholds?** Canny marks places where the brightness changes sharply. Changes above the high threshold (150) are edges. Changes between the low (50) and high thresholds count only if they touch a strong edge, which removes noise but keeps lines connected.
+2. **How does the Hough transform find a line?** Every edge pixel votes for all the straight lines that could pass through it. Lines with many votes are real lines in the picture. `cv2.HoughLinesP` returns them as segments with a start and an end.
+3. **Why does Canny + Hough do worse here?** There are two reasons. It works in grey, so it often loses the yellow paint on the pale bridge and follows other marks, and this error is still visible when the curve starts. It also gives one straight line per side, and a straight line cannot bend.
+
 ## If the internet fails
 
-1. Open `assets/output.mp4` from the project folder. It plays in any video player.
+1. Open `assets/output.mp4` and `assets/output_canny.mp4` from the project folder. They play in any video player.
 2. Use the images in `assets/stages` and `assets/frames` to explain the steps.
 3. To show the app offline, run these commands in the project folder. Do the first one at home, because it needs internet:
 
