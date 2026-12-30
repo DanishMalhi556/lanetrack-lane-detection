@@ -1,11 +1,14 @@
 """Straight lane lines from Canny edges and the Hough transform, for comparison."""
 
+import time
+
 import cv2
 import imageio_ffmpeg
 import numpy as np
 
 BLUE = (255, 64, 0)  # BGR
 LINE_THICKNESS = 10
+WIDEST_FRAME = 1280
 
 # The road area, as ratios of the frame size.
 ROAD_TOP, ROAD_BOTTOM = 0.635, 0.955
@@ -20,6 +23,14 @@ MAX_GAP = 120  # joins the dashes of a broken line
 MIN_SLOPE, MAX_SLOPE = 0.5, 3  # flatter segments are walls, shadows and other lanes
 NEW_SHARE = 0.2  # how much of the new line is mixed into the smoothed line
 KEEP_FRAMES = 10
+
+
+def shrink(frame):
+    """Make wide frames smaller and keep both sides even, which H.264 needs."""
+    height, width = frame.shape[:2]
+    scale = min(1, WIDEST_FRAME / width)
+    size = int(width * scale) // 2 * 2, int(height * scale) // 2 * 2
+    return cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
 
 
 def canny_edges(frame):
@@ -83,7 +94,7 @@ class StraightLine:
         return len(segments) > 0
 
 
-def track_straight(frame, lines):
+def track_straight(frame, lines, color=BLUE, thickness=LINE_THICKNESS):
     """Update both lines from one frame, draw them, and tell which were found."""
     height, width = frame.shape[:2]
     rows = ROAD_TOP * height, ROAD_BOTTOM * height
@@ -93,30 +104,42 @@ def track_straight(frame, lines):
     for line in lines:
         if line.ends is not None:
             top, bottom = np.int32(np.round(np.column_stack([line.ends, rows]))).tolist()
-            cv2.line(output, top, bottom, BLUE, LINE_THICKNESS, cv2.LINE_AA)
+            cv2.line(output, top, bottom, color, thickness, cv2.LINE_AA)
     return output, found
 
 
-def process_canny(source, target):
-    """Save a copy of the video with blue lines and return how often each line was found."""
-    capture = cv2.VideoCapture(str(source))
-    size = [int(capture.get(prop))
-            for prop in (cv2.CAP_PROP_FRAME_WIDTH, cv2.CAP_PROP_FRAME_HEIGHT)]
+def canny_writer(path, size, fps):
     writer = imageio_ffmpeg.write_frames(
-        str(target), size, fps=capture.get(cv2.CAP_PROP_FPS), pix_fmt_in="bgr24",
-        codec="libx264", macro_block_size=2,
+        str(path), size, fps=fps, pix_fmt_in="bgr24", codec="libx264", macro_block_size=2,
         output_params=["-crf", "21", "-preset", "veryfast", "-movflags", "+faststart"],
     )
     writer.send(None)
-    lines, hits = (StraightLine(), StraightLine()), []
-    while True:
-        ok, frame = capture.read()
-        if not ok:
-            break
-        output, found = track_straight(frame, lines)
-        writer.send(output)
-        hits.append(found)
-    writer.close()
-    capture.release()
+    return writer
+
+
+def process_canny(source, target, color=BLUE, thickness=LINE_THICKNESS, progress=None):
+    """Save a copy of the video with straight lines; return the detection rates and speed."""
+    capture = cv2.VideoCapture(str(source))
+    fps, total = capture.get(cv2.CAP_PROP_FPS), capture.get(cv2.CAP_PROP_FRAME_COUNT)
+    lines, hits, writer = (StraightLine(), StraightLine()), [], None
+    start = time.perf_counter()
+    try:
+        while True:
+            ok, frame = capture.read()
+            if not ok:
+                break
+            frame = shrink(frame)
+            if writer is None:
+                writer = canny_writer(target, frame.shape[1::-1], fps)
+            output, found = track_straight(frame, lines, color, thickness)
+            writer.send(output)
+            hits.append(found)
+            if progress:
+                progress(min(len(hits) / total, 1))
+    finally:
+        capture.release()
+        if writer:
+            writer.close()
     left_rate, right_rate = np.mean(hits, axis=0).tolist()
-    return {"frames": len(hits), "left_rate": left_rate, "right_rate": right_rate}
+    return {"frames": len(hits), "left_rate": left_rate, "right_rate": right_rate,
+            "fps": len(hits) / (time.perf_counter() - start)}
