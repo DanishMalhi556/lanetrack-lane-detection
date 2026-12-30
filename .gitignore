@@ -3,7 +3,6 @@ __pycache__/
 .venv/
 venv/
 .env
-.gradio/
+.streamlit/secrets.toml
 outputs/
-result.mp4
-assets/input*.mp4
+assets/input*
