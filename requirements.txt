@@ -1,5 +1,4 @@
-gradio>=6.0
-imageio-ffmpeg
-matplotlib
-numpy
-opencv-python-headless
+imageio-ffmpeg==0.8.2
+numpy==2.4.6
+opencv-python-headless==5.1.0.95
+streamlit==1.69.0
