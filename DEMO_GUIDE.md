@@ -14,7 +14,7 @@
 
 **1:10 - How it works (60 seconds).** Open the images in `assets/stages` one by one and say one sentence for each, using the table below.
 
-**2:10 - Live run (35 seconds).** Leave **Polynomial fitting** selected and click **Process**. It uses the sample video when nothing is uploaded. While it runs: "Every frame goes through the same steps, one at a time." When it finishes, point to the detection rates and the road direction. Processing may take a minute or more on the free server, so start talking about the code if it is slow. The saved results stay on screen meanwhile.
+**2:10 - Live run (35 seconds).** Leave **Polynomial fitting** selected and click **Process**. It uses the sample video when nothing is uploaded. While it runs: "Every frame goes through the same steps, one at a time." When it finishes, point to the detection rates and the road direction. In a test on the live app this took about 10 seconds. A busy server can be slower, so start talking about the code if you have to wait. The saved results stay on screen meanwhile.
 
 **2:45 - Limits (15 seconds).** "It needs daylight and visible paint. Night, rain and very sharp bends would need more work or a trained model."
 
@@ -34,7 +34,7 @@
 The project also contains a simpler method, Canny + Hough, which draws blue lines. There are three ways to show both results side by side:
 
 - **App, without waiting:** open the app. The saved results of both methods are the first thing you see.
-- **App, live:** choose **Compare both** and click **Process**. The methods run one after the other, each with its own progress bar. This takes longer than one method, so start it before you explain the table below. Afterwards the app shows a table with the detection rates and speed of each method.
+- **App, live:** choose **Compare both** and click **Process**. The methods run one after the other, each with its own progress bar. This took 17 seconds in a test on the live app, so start it before you explain the table below. Afterwards the app shows a table with the detection rates and speed of each method.
 - **Notebook:** the last cell plays both results in one video, so they always stay in step.
 
 | | Canny + Hough (blue) | Polynomial fitting (red) |

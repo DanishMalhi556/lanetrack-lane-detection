@@ -2,7 +2,7 @@
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/DanishMalhi556/lanetrack-lane-detection/blob/main/LaneTrack.ipynb)
 
-**Live app:** _link to be added after deployment_
+**Live app:** <https://lanetrack-lane-detection.streamlit.app/>
 
 LaneTrack finds the painted lines on both sides of the car's lane in a driving video, follows them from a straight road into a curve, and draws them as solid red lines on top of the paint. It uses classical computer vision (OpenCV and NumPy) with no model training. A second method, Canny + Hough, is included for comparison.
 
