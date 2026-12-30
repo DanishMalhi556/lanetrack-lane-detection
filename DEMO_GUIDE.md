@@ -10,11 +10,11 @@
 
 **0:00 - The problem (30 seconds).** "Driver assistance systems need to know where the lane is. LaneTrack takes a normal driving video and marks both lane lines. It uses classical computer vision, so there is no trained model."
 
-**0:30 - The result (40 seconds).** Show the live app. The saved result is already playing. "The left line is solid yellow and the right line is dashed white. On the straight road the lines are straight. When the road bends, they bend with it, and they reach down to the bonnet of the car."
+**0:30 - The result (40 seconds).** Show the live app. The saved results of both methods are already playing side by side. Point to the red one, polynomial fitting, which is the main method. "The left line is solid yellow and the right line is dashed white. On the straight road the lines are straight. When the road bends, they bend with it, and they reach down to the bonnet of the car."
 
 **1:10 - How it works (60 seconds).** Open the images in `assets/stages` one by one and say one sentence for each, using the table below.
 
-**2:10 - Live run (35 seconds).** Click **Try sample video**. While it runs: "Every frame goes through the same steps, one at a time." When it finishes, point to the detection rates and the road direction. Processing may take up to a minute on the free server, so start talking about the code if it is slow.
+**2:10 - Live run (35 seconds).** Leave **Polynomial fitting** selected and click **Process**. It uses the sample video when nothing is uploaded. While it runs: "Every frame goes through the same steps, one at a time." When it finishes, point to the detection rates and the road direction. Processing may take a minute or more on the free server, so start talking about the code if it is slow. The saved results stay on screen meanwhile.
 
 **2:45 - Limits (15 seconds).** "It needs daylight and visible paint. Night, rain and very sharp bends would need more work or a trained model."
 
@@ -31,7 +31,11 @@
 
 ## Comparing the two methods
 
-The notebook also contains a simpler method, Canny + Hough, which draws blue lines. The last cell plays both results side by side.
+The project also contains a simpler method, Canny + Hough, which draws blue lines. There are three ways to show both results side by side:
+
+- **App, without waiting:** open the app. The saved results of both methods are the first thing you see.
+- **App, live:** choose **Compare both** and click **Process**. The methods run one after the other, each with its own progress bar. This takes longer than one method, so start it before you explain the table below. Afterwards the app shows a table with the detection rates and speed of each method.
+- **Notebook:** the last cell plays both results in one video, so they always stay in step.
 
 | | Canny + Hough (blue) | Polynomial fitting (red) |
 | --- | --- | --- |
@@ -41,7 +45,7 @@ The notebook also contains a simpler method, Canny + Hough, which draws blue lin
 | Entering the curve (8 to 9.4 s) | The left line is beside the paint. It followed marks on the bridge and returns slowly. | Both lines are on the paint. |
 | In the curve (9.4 to 12 s) | Close to the paint, but straight, so it misses the bend at the far end. | The lines bend with the paint. |
 
-**What to say:** "On dark, straight road the simple method is just as good. It has trouble on the pale bridge, and it cannot bend in the curve." Pause the side-by-side video at about 8.6 seconds and point to the yellow line. Then pause at about 10.4 seconds and point to the far end of the lines.
+**What to say:** "On dark, straight road the simple method is just as good. It has trouble on the pale bridge, and it cannot bend in the curve." Pause the notebook's side-by-side video at about 8.6 seconds and point to the yellow line. Then pause at about 10.4 seconds and point to the far end of the lines.
 
 | Canny + Hough step | Image |
 | --- | --- |
@@ -71,7 +75,7 @@ The notebook also contains a simpler method, Canny + Hough, which draws blue lin
 
 1. Open `assets/output.mp4` and `assets/output_canny.mp4` from the project folder. They play in any video player.
 2. Use the images in `assets/stages` and `assets/frames` to explain the steps.
-3. To show the app offline, run these commands in the project folder. Do the first one at home, because it needs internet:
+3. The app also shows both saved results without processing anything. To run it offline, run these commands in the project folder. Do the first one at home, because it needs internet:
 
    ```bash
    pip install -r requirements.txt

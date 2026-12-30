@@ -4,7 +4,7 @@
 
 **Live app:** _link to be added after deployment_
 
-LaneTrack finds the painted lines on both sides of the car's lane in a driving video, follows them from a straight road into a curve, and draws them as solid red lines on top of the paint. It uses classical computer vision (OpenCV and NumPy) with no model training.
+LaneTrack finds the painted lines on both sides of the car's lane in a driving video, follows them from a straight road into a curve, and draws them as solid red lines on top of the paint. It uses classical computer vision (OpenCV and NumPy) with no model training. A second method, Canny + Hough, is included for comparison.
 
 ![Both lane lines followed into a curve](assets/frames/5_curve.jpg)
 
@@ -13,6 +13,8 @@ LaneTrack finds the painted lines on both sides of the car's lane in a driving v
 | ![Straight](assets/frames/2_straight.jpg) | ![Curve begins](assets/frames/4_curve_begins.jpg) | ![End](assets/frames/7_curve_end.jpg) |
 
 ## How it works
+
+These are the steps of the main method, polynomial fitting. The second method is described under [Comparison with Canny + Hough](#comparison-with-canny--hough).
 
 1. **Resize** each frame to at most 1280 pixels wide.
 2. **Threshold**: keep narrow stripes that are whiter or yellower than the road around them (LAB colour space) and sit next to a strong gradient.
@@ -60,6 +62,18 @@ Each cell gives the left line, then the right line. The error is the distance to
 - **In the curve:** the blue line is close again, but it stays straight, so it misses the bend at the far end by about 4 pixels on the left. The red line bends with the paint. This curve is gentle, so the difference is small.
 - **Fairness:** the Canny settings were chosen by comparing more than a thousand combinations on this video. The paint positions used for the error come from the colour mask of the polynomial method, which may favour that method slightly.
 
+## The web app
+
+The app opens with the saved results of both methods on the sample video. Upload your own clip or keep the sample, choose a **Detection method**, and press **Process**:
+
+| Choice | What you get |
+| --- | --- |
+| Polynomial fitting (default) | The original and the processed video, detection rates, speed and road direction. The lane area can be filled. |
+| Canny + Hough | The original and the processed video, detection rates and speed. |
+| Compare both | Both processed videos side by side, a download button for each, and a table with detection rates and speed. The methods run one after the other. |
+
+You can set the line thickness, and a colour for each method (red and blue by default). A result stays on screen until you press **Process** again. The settings are locked while a video is being processed.
+
 ## Run it
 
 **In Colab:** click the badge above, then choose **Runtime → Run all**. A free CPU runtime is enough.
@@ -78,9 +92,9 @@ streamlit run app.py
 | File | Purpose |
 | --- | --- |
 | `LaneTrack.ipynb` | Colab notebook with the code and output video of both methods |
-| `lane_detector.py` | Polynomial fitting method, also used by the web app |
-| `canny_detector.py` | Canny + Hough method, for comparison only |
-| `app.py` | Streamlit web app |
+| `lane_detector.py` | Polynomial fitting method |
+| `canny_detector.py` | Canny + Hough method |
+| `app.py` | Streamlit web app, which uses both methods |
 | `requirements.txt`, `packages.txt`, `.streamlit/` | App setup for Streamlit Community Cloud |
 | `DEMO_GUIDE.md` | Presentation script and likely questions |
 | `assets/` | Sample video, both output videos, stage images and output frames |
