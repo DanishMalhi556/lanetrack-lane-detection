@@ -9,22 +9,28 @@ import imageio_ffmpeg
 import numpy as np
 
 MAX_WIDTH = 1280
-MAX_SECONDS = 60
+MAX_SECONDS = 30
 MIN_DETECTION_RATE = 0.1
 
-HORIZON = 0.59  # default horizon row, as a ratio of the frame height
+# The road starts at the horizon. Both are ratios, so any frame size works.
+HORIZON = 0.59
+FAR = 0.11  # top of the bird's-eye view: 0 is the horizon, 1 is the bottom of the frame
 
-# Bird's-eye view: a typical lane becomes a rectangle between these columns.
+# Bird's-eye view: the lane becomes a rectangle between these two columns.
 BIRD_W, BIRD_H = 640, 720
 LANE_LEFT, LANE_RIGHT = 192, 448
 LANE_WIDTH = LANE_RIGHT - LANE_LEFT
 
 WINDOWS = 12
-MARGIN = 35
-STRIPE = 15  # paint pixels lie this close to their fitted curve
+MARGIN = 35  # search distance around a line
+STRIPE = 15  # paint lies this close to its fitted curve
 MIN_PIXELS = 150
+FADE = 0.6  # share of the older paint dropped when a whole line is visible
+SETTLE = 3  # sideways movement, in bird's-eye pixels, that makes older paint out of date
+STEADY = 0.1  # how strongly the bend of a nearly straight road is held steady
+GENTLE = 0.2  # a bend this small, in lane widths, counts as nearly straight
 HOLD_FRAMES = 10
-SPAN_FRAMES = 12
+SPAN_FRAMES = 20
 CURVE_THRESHOLD = 0.04
 
 
@@ -71,83 +77,26 @@ def threshold(frame):
     return ((white | yellow) & (edges > 0)).astype(np.uint8) * 255
 
 
-def sample_frames(path, count=16):
-    capture, _, total = open_video(path)
-    frames = []
-    for index in np.linspace(0, total - 1, count).astype(int):
-        capture.set(cv2.CAP_PROP_POS_FRAMES, int(index))
-        ok, frame = capture.read()
-        if ok:
-            frames.append(resize(frame))
-    capture.release()
-    return frames
-
-
-def vanishing_row(frames):
-    """Row, as a ratio of the height, where most painted lines converge, or None."""
-    segments = []
-    for frame in frames:
-        mask = threshold(frame)
-        height, width = mask.shape
-        mask[:int(height * 0.3)] = 0
-        found = cv2.HoughLinesP(mask, 1, np.pi / 180, 40,
-                                minLineLength=width // 16, maxLineGap=10)
-        segments += [] if found is None else found.reshape(-1, 4).tolist()
-    if len(segments) < 20:
-        return None
-
-    # Intersect random pairs of segments and keep the point that most segments aim at.
-    start, end = np.hsplit(np.array(segments, float), 2)
-    length = np.linalg.norm(end - start, axis=1)
-    normal = (end - start)[:, ::-1] * (-1, 1) / length[:, None]
-    offset = np.sum(normal * start, axis=1)
-    first, second = np.random.default_rng(0).integers(len(start), size=(2, 3000))
-    pairs = np.stack([normal[first], normal[second]], axis=1)
-    crossing = np.abs(np.linalg.det(pairs)) > 0.3
-    offsets = np.stack([offset[first], offset[second]], axis=1)[crossing]
-    points = np.linalg.solve(pairs[crossing], offsets[..., None])[..., 0]
-    ratios = points / (width, height)
-    points = points[np.all((ratios > (0.2, 0.1)) & (ratios < (0.8, 0.75)), axis=1)]
-    if not len(points):
-        return None
-    support = (np.abs(points @ normal.T - offset) < 0.012 * width) @ length
-    return points[np.argmax(support), 1] / height
-
-
-def find_horizon(path):
-    """Use the estimated horizon only if it finds lanes in more frames than the default."""
-    frames = sample_frames(path)
-    estimate = vanishing_row(frames)
-    if estimate is None:
-        return HORIZON
-
-    def lanes_found(horizon):
-        return sum(all(LaneDetector(frame.shape, horizon=horizon).process(frame)[1])
-                   for frame in frames)
-
-    return estimate if lanes_found(estimate) > lanes_found(HORIZON) else HORIZON
-
-
-def road_points(points, shape, horizon):
+def road_points(points, shape):
     """Turn (x ratio, depth) into pixels; depth is 0 at the horizon and 1 at the bottom."""
-    return np.float32([(x * shape[1], (horizon + depth * (1 - horizon)) * shape[0])
+    return np.float32([(x * shape[1], (HORIZON + depth * (1 - HORIZON)) * shape[0])
                        for x, depth in points])
 
 
-def region_of_interest(mask, horizon=HORIZON):
-    corners = [(0, 1), (0, 0.5), (0.35, 0.15), (0.65, 0.15), (1, 0.5), (1, 1)]
+def region_of_interest(mask):
+    corners = [(0, 1), (0, 0.5), (0.35, FAR - 0.02), (0.65, FAR - 0.02), (1, 0.5), (1, 1)]
     region = np.zeros_like(mask)
-    cv2.fillPoly(region, [road_points(corners, mask.shape, horizon).astype(np.int32)], 255)
+    cv2.fillPoly(region, [road_points(corners, mask.shape).astype(np.int32)], 255)
     return cv2.bitwise_and(mask, region)
 
 
-def bird_transform(shape, horizon=HORIZON):
-    far, near = (0.88 * depth * (1 - horizon) for depth in (0.17, 1))  # half a lane
-    corners = [(0.5 - far, 0.17), (0.5 + far, 0.17), (0.5 + near, 1), (0.5 - near, 1)]
+def bird_transform(shape):
+    far, near = (0.88 * depth * (1 - HORIZON) for depth in (FAR, 1))  # half a lane
+    corners = [(0.5 - far, FAR), (0.5 + far, FAR), (0.5 + near, 1), (0.5 - near, 1)]
     target = np.float32(
         [(LANE_LEFT, 0), (LANE_RIGHT, 0), (LANE_RIGHT, BIRD_H), (LANE_LEFT, BIRD_H)]
     )
-    return cv2.getPerspectiveTransform(road_points(corners, shape, horizon), target)
+    return cv2.getPerspectiveTransform(road_points(corners, shape), target)
 
 
 def to_bird_view(image, matrix):
@@ -163,6 +112,7 @@ def remove_specks(mask):
 
 
 # ---------------------------------------------------------------- line search
+# Curves are x = a*y^2 + b*y + c, with y from 0 (far) to 1 (near) in the bird's-eye view.
 
 
 def find_bases(mask, left_fit, right_fit, lane_width):
@@ -171,7 +121,7 @@ def find_bases(mask, left_fit, right_fit, lane_width):
     histogram = cv2.GaussianBlur(histogram[None], (31, 1), 0)[0]
     columns = np.arange(0, BIRD_W, 4)
     lefts, rights = (
-        columns if fit is None else np.clip([int(np.polyval(fit, BIRD_H * 0.8))], 0, BIRD_W - 1)
+        columns if fit is None else np.clip([int(np.polyval(fit, 0.8))], 0, BIRD_W - 1)
         for fit in (left_fit, right_fit)
     )
     left, right = np.meshgrid(lefts, rights, indexing="ij")
@@ -186,10 +136,9 @@ def find_bases(mask, left_fit, right_fit, lane_width):
 
 def sliding_windows(ys, xs, base):
     """Follow one line upwards from its base, window by window."""
-    height = BIRD_H // WINDOWS
     picked, x, step = [], base, 0
-    for top in range(BIRD_H - height, -1, -height):
-        inside = np.flatnonzero((ys >= top) & (ys < top + height) & (np.abs(xs - x) < MARGIN))
+    for window in reversed(range(WINDOWS)):
+        inside = np.flatnonzero((ys * WINDOWS // 1 == window) & (np.abs(xs - x) < MARGIN))
         picked.append(inside)
         if len(inside) > 40:
             center = xs[inside].mean()
@@ -209,41 +158,37 @@ def vote_curve(ys, xs, tries=200, sample=400):
     """RANSAC: the curve through three random pixels that most other pixels agree with."""
     rng = np.random.default_rng(0)
     trios = rng.integers(len(ys), size=(tries, 3))
-    powers = np.stack([ys**2, ys, np.ones_like(ys)], axis=1).astype(float)
-    gaps = np.ptp(ys[trios], axis=1)
-    distinct = np.abs(np.linalg.det(powers[trios])) > 1
-    trios = trios[distinct & (gaps > np.ptp(ys) / 3)]
+    terms = np.vander(ys, 3)
+    distinct = np.abs(np.linalg.det(terms[trios])) > 1e-6
+    trios = trios[distinct & (np.ptp(ys[trios], axis=1) > np.ptp(ys) / 3)]
     if not len(trios):
         return np.polyfit(ys, xs, 2)
-    curves = np.linalg.solve(powers[trios], xs[trios][..., None])[..., 0]
+    curves = np.linalg.solve(terms[trios], xs[trios][..., None])[..., 0]
     some = rng.integers(len(ys), size=sample)
-    votes = np.abs(curves @ powers[some].T - xs[some]) < STRIPE / 2
+    votes = np.abs(curves @ terms[some].T - xs[some]) < STRIPE / 2
     return curves[np.argmax(votes.sum(axis=1))]
 
 
-def fit_line(ys, xs):
-    """Second-degree fit and visible rows of one line, or None if the pixels are not a stripe."""
+def find_paint(ys, xs):
+    """Return the pixels of one painted stripe and their curve, or None if there is no stripe."""
     if len(ys) < MIN_PIXELS:
         return None
-    # One bird's-eye pixel covers about six times more of the frame near the car.
-    weights = 1 + 5 * ys / BIRD_H
     fit = vote_curve(ys, xs)
     for _ in range(4):
         paint = np.abs(xs - np.polyval(fit, ys)) < STRIPE
         if paint.sum() < MIN_PIXELS:
             return None
-        fit = np.polyfit(ys[paint], xs[paint], 2, w=weights[paint])
-    rows = np.unique(ys[paint])
-    if paint.mean() < 0.6 or np.ptp(rows) < BIRD_H * 0.2:
+        fit = np.polyfit(ys[paint], xs[paint], 2)
+    if paint.mean() < 0.6 or np.ptp(ys[paint]) < 0.2:
         return None
-    return fit, rows
+    return ys[paint], xs[paint], fit
 
 
 # ---------------------------------------------------------------- tracking
 
 
 class Line:
-    """Smoothed state of one lane line."""
+    """One lane line and the least-squares sums of its recent paint."""
 
     def __init__(self):
         self.reset()
@@ -251,16 +196,25 @@ class Line:
     def reset(self):
         self.fit = None
         self.missed = 0
+        self.left_side = np.zeros((3, 3))
+        self.right_side = np.zeros(3)
         self.spans = deque(maxlen=SPAN_FRAMES)
 
-    def update(self, fit, rows):
-        """Trust the new fit more when more of the line is visible."""
-        if self.fit is not None:
-            weight = 0.25 + 0.6 * len(rows) / BIRD_H
-            fit = weight * fit + (1 - weight) * self.fit
-        self.fit = fit
+    def update(self, ys, xs, trust):
+        """Add new paint while older paint fades, so gaps between dashes stay covered."""
+        memory = trust * (1 - FADE * len(np.unique(ys)) / BIRD_H)
+        terms = np.vander(ys, 3)
+        # One bird's-eye pixel covers about nine times more of the frame near the car.
+        weighted = terms * (1 + 5 * ys)[:, None]
+        self.left_side = memory * self.left_side + weighted.T @ terms
+        self.right_side = memory * self.right_side + weighted.T @ xs
         self.missed = 0
-        self.spans.append((rows[0], rows[-1]))
+        self.spans.append((ys.min(), ys.max()))
+
+    def equations(self):
+        """Least-squares equations of the curve, scaled by the amount of paint."""
+        weight = self.left_side[2, 2]
+        return self.left_side / weight, self.right_side / weight
 
     def miss(self):
         self.missed += 1
@@ -271,26 +225,46 @@ class Line:
         """Curve covering every row where the paint was recently visible."""
         tops, bottoms = zip(*self.spans)
         ys = np.linspace(np.median(tops), max(bottoms), 60)
-        return np.column_stack([np.polyval(self.fit, ys), ys]).astype(np.float32)
+        return np.column_stack([np.polyval(self.fit, ys), ys * BIRD_H]).astype(np.float32)
+
+
+def history_trust(lines, found):
+    """Trust older paint less once both lines move the same way; a bounce moves them apart."""
+    moves = [np.polyval(paint[2] - line.fit, paint[0]).mean()
+             for line, paint in zip(lines, found) if paint and line.fit is not None]
+    return 1 / (1 + (np.mean(moves) / SETTLE) ** 2) if moves else 1
+
+
+def fit_lines(lines):
+    """Fit x = a*y^2 + b*y + c to each line, where a is the bend."""
+    lines = [line for line in lines if line.spans]
+    bends = [line.fit[0] for line in lines if line.fit is not None]
+    pull = 0
+    if bends:
+        # A nearly straight road cannot bend suddenly, so a jump is only the camera bouncing.
+        bend = np.mean([np.linalg.solve(*line.equations())[0] for line in lines]) / LANE_WIDTH
+        pull = STEADY / (1 + (bend / GENTLE) ** 2) ** 2
+    for line in lines:
+        left_side, right_side = line.equations()
+        left_side[0, 0] += pull
+        right_side[0] += pull * np.mean(bends or 0)
+        line.fit = np.linalg.solve(left_side, right_side)
 
 
 def plausible_pair(left, right, lane_width):
     """Where both are visible, lines must not cross and must stay roughly one lane apart."""
-    (left_fit, left_rows), (right_fit, right_rows) = left, right
-    ys = np.linspace(max(left_rows[0], right_rows[0]), BIRD_H, 5)
+    (left_ys, _, left_fit), (right_ys, _, right_fit) = left, right
+    ys = np.linspace(max(left_ys.min(), right_ys.min()), min(left_ys.max(), right_ys.max()), 5)
     widths = np.polyval(right_fit - left_fit, ys) / lane_width
     # The road ahead may be hilly, so allow more variation far from the car.
-    lowest = np.interp(ys, (0, BIRD_H), (0.4, 0.7))
-    highest = np.interp(ys, (0, BIRD_H), (2.0, 1.4))
-    return np.all((widths > lowest) & (widths < highest))
+    return np.all((widths > 0.4 + 0.3 * ys) & (widths < 2 - 0.6 * ys))
 
 
 class LaneDetector:
-    def __init__(self, shape, settings=None, horizon=HORIZON):
+    def __init__(self, shape, settings=None):
         self.settings = settings or Settings()
-        self.horizon = horizon
         self.lane_width = None
-        self.matrix = bird_transform(shape, horizon)
+        self.matrix = bird_transform(shape)
         self.inverse = np.linalg.inv(self.matrix)
         self.left, self.right = Line(), Line()
 
@@ -300,39 +274,43 @@ class LaneDetector:
         return self.draw(frame), detected
 
     def bird_mask(self, frame):
-        road = region_of_interest(threshold(frame), self.horizon)
-        return remove_specks(to_bird_view(road, self.matrix))
+        return remove_specks(to_bird_view(region_of_interest(threshold(frame)), self.matrix))
 
     def track(self, mask):
         """Search around the last fits first, then with sliding windows for any line not found."""
         lines = (self.left, self.right)
         ys, xs = np.nonzero(mask)
-        found = [line.fit is not None and fit_line(*near_fit(ys, xs, line.fit)) for line in lines]
-        if not all(found):
-            fits = [match[0] if match else None for match in found]
+        ys = ys / BIRD_H
+        found = [None if line.fit is None else find_paint(*near_fit(ys, xs, line.fit))
+                 for line in lines]
+        if None in found:
+            fits = [line.fit if paint else None for line, paint in zip(lines, found)]
             bases = find_bases(mask, *fits, self.lane_width)
-            found = [match or fit_line(*sliding_windows(ys, xs, base))
-                     for match, base in zip(found, bases)]
-        if all(found):
-            width = np.polyval(found[1][0] - found[0][0], BIRD_H * 0.8)
-            self.lane_width = self.lane_width or max(width, 1)
-            if plausible_pair(*found, self.lane_width):
-                self.lane_width += 0.1 * (width - self.lane_width)
-            else:
-                found[self.worse(found)] = None
-        for line, match in zip(lines, found):
-            line.update(*match) if match else line.miss()
-            if line.fit is None:
-                self.lane_width = None
-        return tuple(match is not None for match in found)
+            found = [paint or find_paint(*sliding_windows(ys, xs, base))
+                     for paint, base in zip(found, bases)]
+        if None not in found and not plausible_pair(*found, self.lane_width or LANE_WIDTH):
+            found[self.worse(found)] = None
+        trust = history_trust(lines, found)
+        for line, paint in zip(lines, found):
+            line.update(*paint[:2], trust) if paint else line.miss()
+        fit_lines(lines)
+        self.update_width()
+        return tuple(paint is not None for paint in found)
 
     def worse(self, found):
-        """Index of the measurement that strays further from its line's history."""
-        def drift(line, fit):
-            ys = np.array([0, BIRD_H / 2, BIRD_H])
-            return np.inf if line.fit is None else np.abs(np.polyval(fit - line.fit, ys)).max()
+        """Index of the paint that lies further from its line's history."""
+        def drift(line, paint):
+            ys, xs, _ = paint
+            return np.inf if line.fit is None else np.abs(xs - np.polyval(line.fit, ys)).mean()
 
-        return int(drift(self.right, found[1][0]) > drift(self.left, found[0][0]))
+        return int(drift(self.right, found[1]) > drift(self.left, found[0]))
+
+    def update_width(self):
+        if self.left.fit is None or self.right.fit is None:
+            self.lane_width = None
+            return
+        width = max(np.polyval(self.right.fit - self.left.fit, 0.8), 1)
+        self.lane_width = 0.9 * (self.lane_width or width) + 0.1 * width
 
     def draw(self, frame):
         output = frame.copy()
@@ -356,7 +334,7 @@ class LaneDetector:
         fits = [line.fit for line in (self.left, self.right) if line.fit is not None]
         if not fits:
             return None
-        bend = np.mean(fits, axis=0)[0] * BIRD_H**2 / LANE_WIDTH
+        bend = np.mean(fits, axis=0)[0] / LANE_WIDTH
         if abs(bend) < CURVE_THRESHOLD:
             return "Straight"
         return "Right curve" if bend > 0 else "Left curve"
@@ -369,10 +347,14 @@ def open_video(path):
     capture = cv2.VideoCapture(str(path))
     fps = capture.get(cv2.CAP_PROP_FPS)
     frames = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
+    problem = None
     if not capture.isOpened() or fps <= 0 or frames <= 0:
-        raise LaneTrackError("This file could not be read as a video. Try an MP4 file.")
-    if frames / fps > MAX_SECONDS + 0.5:
-        raise LaneTrackError(f"The video is longer than {MAX_SECONDS} seconds. Trim it and retry.")
+        problem = "This file could not be read as a video. Try an MP4 file."
+    elif frames / fps > MAX_SECONDS + 0.5:
+        problem = f"The video is longer than {MAX_SECONDS} seconds. Trim it and retry."
+    if problem:
+        capture.release()
+        raise LaneTrackError(problem)
     return capture, fps, frames
 
 
@@ -385,12 +367,19 @@ def video_writer(path, size, fps):
     return writer
 
 
+def road_direction(directions):
+    """Most common direction, or both when the first and second half of the video differ."""
+    half = (len(directions) + 1) // 2
+    first, second = (Counter(part).most_common(1)[0][0] if part else None
+                     for part in (directions[:half], directions[half:]))
+    return first if second in (first, None) else f"{first}, then {second.lower()}"
+
+
 def process_video(source, target, settings=None, progress=None):
     """Detect lanes in a video, save the annotated H.264 copy and return a Result."""
     capture, fps, total = open_video(source)
-    horizon = find_horizon(source)
     detector = writer = None
-    hits, directions, count = np.zeros(2), Counter(), 0
+    hits, directions, count = np.zeros(2), [], 0
     start = time.perf_counter()
     try:
         while True:
@@ -399,13 +388,14 @@ def process_video(source, target, settings=None, progress=None):
                 break
             frame = resize(frame)
             if detector is None:
-                detector = LaneDetector(frame.shape, settings, horizon)
+                detector = LaneDetector(frame.shape, settings)
                 writer = video_writer(target, frame.shape[1::-1], fps)
             output, detected = detector.process(frame)
             writer.send(output)
             hits += detected
-            directions[detector.direction()] += 1
             count += 1
+            if any(detected):
+                directions.append(detector.direction())
             if progress:
                 progress(min(count / total, 1))
     finally:
@@ -417,6 +407,5 @@ def process_video(source, target, settings=None, progress=None):
     rates = (hits / count).tolist()
     if max(rates) < MIN_DETECTION_RATE:
         raise LaneTrackError("No visible lane lines were found in this video.")
-    directions.pop(None, None)
     return Result(count, *rates, count / (time.perf_counter() - start),
-                  directions.most_common(1)[0][0])
+                  road_direction(directions))
