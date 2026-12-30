@@ -1,0 +1,9 @@
+__pycache__/
+.ipynb_checkpoints/
+.venv/
+venv/
+.env
+.gradio/
+outputs/
+result.mp4
+assets/input*.mp4

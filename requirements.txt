@@ -1,0 +1,5 @@
+gradio>=6.0
+imageio-ffmpeg
+matplotlib
+numpy
+opencv-python-headless
